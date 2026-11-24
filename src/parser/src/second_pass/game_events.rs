@@ -1198,6 +1198,11 @@ impl<'a> SecondPassParser<'a> {
             data: msg.is_kill.map(Variant::Bool),
         });
 
+        fields.push(EventField {
+            name: "through_smoke".to_string(),
+            data: msg.through_smoke.map(Variant::Bool),
+        });
+
         let ge = GameEvent {
             name: "player_bullet_hit".to_string(),
             fields,
@@ -1400,6 +1405,54 @@ impl<'a> SecondPassParser<'a> {
         fields.push(EventField {
             name: "player_scoped".to_string(),
             data: msg.player_scoped.map(Variant::Bool),
+        });
+        // The server tick the message was written on. The demo tick (`tick`) differs from it by
+        // the recording's start offset.
+        fields.push(EventField {
+            name: "server_tick".to_string(),
+            data: msg.tick.map(Variant::I32),
+        });
+        // Shot timing and recoil, when the server sends them (the same keys as `bullet_damage`).
+        let extra = msg.extra.as_ref();
+        fields.push(EventField {
+            name: "aim_punch_x".to_string(),
+            data: extra.and_then(|e| e.aim_punch.as_ref()).and_then(|a| a.x).map(Variant::F32),
+        });
+        fields.push(EventField {
+            name: "aim_punch_y".to_string(),
+            data: extra.and_then(|e| e.aim_punch.as_ref()).and_then(|a| a.y).map(Variant::F32),
+        });
+        fields.push(EventField {
+            name: "aim_punch_z".to_string(),
+            data: extra.and_then(|e| e.aim_punch.as_ref()).and_then(|a| a.z).map(Variant::F32),
+        });
+        fields.push(EventField {
+            name: "attack_tick_count".to_string(),
+            data: extra.and_then(|e| e.attack_tick_count).map(Variant::I32),
+        });
+        fields.push(EventField {
+            name: "attack_tick_frac".to_string(),
+            data: extra.and_then(|e| e.attack_tick_frac).map(Variant::F32),
+        });
+        fields.push(EventField {
+            name: "render_tick_count".to_string(),
+            data: extra.and_then(|e| e.render_tick_count).map(Variant::I32),
+        });
+        fields.push(EventField {
+            name: "render_tick_frac".to_string(),
+            data: extra.and_then(|e| e.render_tick_frac).map(Variant::F32),
+        });
+        fields.push(EventField {
+            name: "inaccuracy_move".to_string(),
+            data: extra.and_then(|e| e.inaccuracy_move).map(Variant::F32),
+        });
+        fields.push(EventField {
+            name: "inaccuracy_air".to_string(),
+            data: extra.and_then(|e| e.inaccuracy_air).map(Variant::F32),
+        });
+        fields.push(EventField {
+            name: "type".to_string(),
+            data: extra.and_then(|e| e.r#type).map(Variant::I32),
         });
         let entity_id = entity_handle_index(msg.player.unwrap_or(0));
         fields.push(self.create_player_name_field(entity_id, "user"));
