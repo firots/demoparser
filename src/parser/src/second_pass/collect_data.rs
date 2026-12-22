@@ -524,6 +524,9 @@ impl<'a> SecondPassParser<'a> {
                 return Ok(Variant::I32(st_player.userid));
             }
         }
+        if let Some(cid) = player.controller_entid.filter(|&c| c > 0) {
+            return Ok(Variant::I32(cid - 1));
+        }
         Err(PropCollectionError::UseridNotFound)
     }
     pub fn find_player_color(&self, player: &PlayerMetaData, prop_info: &PropInfo) -> Result<Variant, PropCollectionError> {
@@ -1264,6 +1267,7 @@ impl<'a> SecondPassParser<'a> {
                 },
                 _ => None,
             };
+            self.evict_replaced_controller(*entity_id, steamid);
             if let Some(e) = player_entid {
                 if e != PLAYER_ENTITY_HANDLE_MISSING && steamid != Some(0) && team_num != Some(SPECTATOR_TEAM_NUM) {
                     match self.should_remove(steamid) {
@@ -1286,6 +1290,29 @@ impl<'a> SecondPassParser<'a> {
             }
         }
         Ok(())
+    }
+    pub fn evict_replaced_controller(&mut self, controller_entid: i32, new_steamid: Option<u64>) {
+        let Some(new_sid) = new_steamid.filter(|&s| s != 0) else {
+            return;
+        };
+        let stale: Vec<i32> = self
+            .players
+            .iter()
+            .filter_map(|(&pawn_eid, player)| {
+                (player.controller_entid == Some(controller_entid)
+                    && player.steamid != Some(new_sid))
+                    .then_some(pawn_eid)
+            })
+            .collect();
+        if !stale.is_empty() {
+            for pawn_eid in stale {
+                self.players.remove(&pawn_eid);
+            }
+            let player_slot = controller_entid - 1;
+            if player_slot >= 0 {
+                self.usercmd_baselines.remove(&player_slot);
+            }
+        }
     }
     pub fn should_remove(&self, steamid: Option<u64>) -> Option<i32> {
         for (entid, player) in &self.players {
@@ -1380,5 +1407,100 @@ impl std::error::Error for PropCollectionError {}
 impl fmt::Display for PropCollectionError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{:?}", self)
+    }
+}
+
+#[cfg(test)]
+mod standin_slot_reuse_tests {
+    use crate::first_pass::parser_settings::{FirstPassParser, ParserInputs};
+    use crate::first_pass::stringtables::UserInfo;
+    use crate::second_pass::entities::PlayerMetaData;
+    use crate::second_pass::parser_settings::{create_huffman_lookup_table, SecondPassParser};
+    use ahash::AHashMap;
+    use csgoproto::CsgoUserCmdPb;
+    use std::sync::Arc;
+
+    #[test]
+    fn evict_replaced_controller_evicts_only_different_nonzero_steamid_and_resolves_slot() {
+        let huffman = create_huffman_lookup_table();
+        let settings = ParserInputs {
+            real_name_to_og_name: AHashMap::default(),
+            wanted_players: vec![],
+            wanted_player_props: vec![],
+            wanted_other_props: vec![],
+            wanted_prop_states: AHashMap::default(),
+            wanted_ticks: vec![],
+            wanted_events: vec![],
+            parse_ents: false,
+            parse_projectiles: false,
+            parse_grenades: false,
+            only_header: false,
+            only_convars: false,
+            huffman_lookup_table: &huffman,
+            order_by_steamid: false,
+            list_props: false,
+            fallback_bytes: None,
+        };
+        let mut first_pass = FirstPassParser::new(&settings);
+        first_pass.cls_by_id = Some(Arc::new(vec![]));
+        let mut parser = SecondPassParser::new(first_pass.create_first_pass_output().unwrap(), 0, false, None).unwrap();
+
+        let leaver_sid = 76561198000000010u64;
+        let standin_sid = 76561198000000020u64;
+        let controller_id = 9; // player_slot = 8
+        let leaver_pawn = 120;
+        let standin_pawn = 240;
+
+        parser.players.insert(
+            leaver_pawn,
+            PlayerMetaData {
+                name: Some("Leaver".to_string()),
+                team_num: Some(2),
+                player_entity_id: Some(leaver_pawn),
+                steamid: Some(leaver_sid),
+                controller_entid: Some(controller_id),
+            },
+        );
+        parser.usercmd_baselines.insert(8, CsgoUserCmdPb::default());
+
+        // Even if stringtable_players has a GOTV-delayed future occupant for slot 8,
+        // entity_id_from_userid(8) must resolve to the live controller occupant (leaver).
+        parser.stringtable_players.insert(
+            8,
+            UserInfo {
+                steamid: standin_sid,
+                name: "StandIn".to_string(),
+                userid: 8,
+                is_hltv: false,
+            },
+        );
+        assert_eq!(parser.entity_id_from_userid(8), Some(leaver_pawn));
+        assert_eq!(parser.entity_id_from_userid(0xFFFF), None);
+        assert_eq!(parser.entity_id_from_userid(-1), None);
+
+        // Disconnected / zero / same steamid must NOT evict known-dead rows or usercmd baseline.
+        parser.evict_replaced_controller(controller_id, None);
+        parser.evict_replaced_controller(controller_id, Some(0));
+        parser.evict_replaced_controller(controller_id, Some(leaver_sid));
+        assert!(parser.players.contains_key(&leaver_pawn));
+        assert!(parser.usercmd_baselines.contains_key(&8));
+
+        // Takeover by a different non-zero steamid MUST evict the previous occupant and clear baseline.
+        parser.evict_replaced_controller(controller_id, Some(standin_sid));
+        assert!(!parser.players.contains_key(&leaver_pawn));
+        assert!(!parser.usercmd_baselines.contains_key(&8));
+
+        // Once the stand-in spawns on the same controller, userid 8 resolves to the stand-in pawn.
+        parser.players.insert(
+            standin_pawn,
+            PlayerMetaData {
+                name: Some("StandIn".to_string()),
+                team_num: Some(2),
+                player_entity_id: Some(standin_pawn),
+                steamid: Some(standin_sid),
+                controller_entid: Some(controller_id),
+            },
+        );
+        assert_eq!(parser.entity_id_from_userid(8), Some(standin_pawn));
     }
 }

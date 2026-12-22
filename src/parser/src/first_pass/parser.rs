@@ -8,6 +8,7 @@ use crate::first_pass::sendtables::Serializer;
 use crate::first_pass::stringtables::parse_userinfo;
 use crate::first_pass::stringtables::StringTable;
 use crate::first_pass::stringtables::UserInfo;
+use crate::first_pass::stringtables::UserinfoTableSchema;
 use crate::maps::demo_cmd_type_from_int;
 
 use crate::second_pass::decoder::QfMapper;
@@ -61,6 +62,8 @@ pub struct FirstPassOutput<'a> {
     pub ge_list: &'a AHashMap<i32, DescriptorT>,
     pub wanted_ticks: AHashSet<i32>,
     pub string_tables: Vec<StringTable>,
+    pub userinfo_table_schema: Option<UserinfoTableSchema>,
+    pub fullpacket_userinfo_snapshots: AHashMap<usize, BTreeMap<i32, UserInfo>>,
     pub stringtable_players: BTreeMap<i32, UserInfo>,
     pub added_temp_props: Vec<String>,
     pub wanted_players: AHashSet<u64>,
@@ -223,6 +226,8 @@ impl<'a> FirstPassParser<'a> {
             wanted_players: self.wanted_players.clone(),
             wanted_ticks: self.wanted_ticks.clone(),
             string_tables: self.string_tables.clone(),
+            userinfo_table_schema: self.userinfo_table_schema.clone(),
+            fullpacket_userinfo_snapshots: self.fullpacket_userinfo_snapshots.clone(),
             stringtable_players: self.stringtable_players.clone(),
             added_temp_props: self.added_temp_props.clone(),
             list_props: self.list_props,
@@ -266,16 +271,22 @@ impl<'a> FirstPassParser<'a> {
                     }
                 }
                 if item.table_name() == "userinfo" {
-                    for i in &item.items {
-                        if let Ok(player) = parse_userinfo(&i.data()) {
-                            if player.steamid != 0 {
-                                self.stringtable_players.insert(player.userid, player);
+                    self.stringtable_players.clear();
+                    for (pos, i) in item.items.iter().enumerate() {
+                        let slot_idx = i.str().parse::<i32>().unwrap_or(pos as i32);
+                        if !i.data().is_empty() {
+                            if let Ok(player) = parse_userinfo(&i.data()) {
+                                if player.steamid != 0 {
+                                    self.stringtable_players.insert(slot_idx, player);
+                                }
                             }
                         }
                     }
                 }
             }
         }
+        self.fullpacket_userinfo_snapshots
+            .insert(frame.frame_starts_at, self.stringtable_players.clone());
         Ok(())
     }
 }
@@ -306,6 +317,9 @@ impl<'a> FirstPassParser<'a> {
     }
     fn clear_stringtables(&mut self) -> Result<(), DemoParserError> {
         self.string_tables = vec![];
+        self.string_table_count = 0;
+        self.userinfo_table_schema = None;
+        self.stringtable_players.clear();
         Ok(())
     }
     pub fn parse_header(&mut self, bytes: &[u8]) -> Result<(), DemoParserError> {

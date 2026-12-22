@@ -4,6 +4,7 @@ use crate::first_pass::prop_controller::PropController;
 use crate::first_pass::prop_controller::PropInfo;
 use crate::first_pass::read_bits::DemoParserError;
 use crate::first_pass::stringtables::UserInfo;
+use crate::first_pass::stringtables::UserinfoTableSchema;
 use crate::maps::FRIENDLY_NAMES_MAPPING;
 use crate::maps::NON_MULTITHREADABLE_PROPS;
 use crate::second_pass::decoder::QfMapper;
@@ -53,6 +54,9 @@ pub struct FirstPassParser<'a> {
     pub serializers: AHashMap<String, Serializer>,
     pub cls_by_id: Option<Arc<Vec<Class>>>,
     pub string_tables: Vec<StringTable>,
+    pub string_table_count: usize,
+    pub userinfo_table_schema: Option<UserinfoTableSchema>,
+    pub fullpacket_userinfo_snapshots: AHashMap<usize, BTreeMap<i32, UserInfo>>,
     pub baselines: AHashMap<u32, Vec<u8>, RandomState>,
     pub convars: AHashMap<String, String>,
     pub player_md: Vec<PlayerEndMetaData>,
@@ -124,6 +128,9 @@ impl<'a> FirstPassParser<'a> {
             name_to_id: AHashMap::default(),
             convars: AHashMap::default(),
             string_tables: vec![],
+            string_table_count: 0,
+            userinfo_table_schema: None,
+            fullpacket_userinfo_snapshots: AHashMap::default(),
             fullpacket_offsets: vec![],
             ptr: 0,
             baselines: AHashMap::default(),

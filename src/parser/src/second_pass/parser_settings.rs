@@ -1,10 +1,11 @@
 use crate::first_pass::frameparser::StartEndOffset;
-use crate::first_pass::parser::FirstPassOutput;
+use crate::first_pass::parser::{FirstPassOutput, HEADER_ENDS_AT_BYTE};
 use crate::first_pass::prop_controller::PropController;
 use crate::first_pass::read_bits::DemoParserError;
 use crate::first_pass::sendtables::Serializer;
 use crate::first_pass::stringtables::StringTable;
 use crate::first_pass::stringtables::UserInfo;
+use crate::first_pass::stringtables::UserinfoTableSchema;
 use crate::maps::BUTTONMAP;
 use crate::second_pass::collect_data::ProjectileRecord;
 use crate::second_pass::decoder::QfMapper;
@@ -59,6 +60,7 @@ pub struct SecondPassParser<'a> {
     pub prop_controller: &'a PropController,
     pub cls_by_id: &'a Vec<Class>,
     pub stringtable_players: BTreeMap<i32, UserInfo>,
+    pub userinfo_table_schema: Option<UserinfoTableSchema>,
     pub net_tick: u32,
     pub parse_inventory: bool,
     pub paths: Vec<FieldPath>,
@@ -223,7 +225,16 @@ impl<'a> SecondPassParser<'a> {
             parse_inventory: first_pass_output.prop_controller.wanted_player_props.contains(&"inventory".to_string()),
             net_tick: 0,
             c4_entity_id: None,
-            stringtable_players: first_pass_output.stringtable_players,
+            stringtable_players: if offset == HEADER_ENDS_AT_BYTE {
+                BTreeMap::default()
+            } else {
+                first_pass_output
+                    .fullpacket_userinfo_snapshots
+                    .get(&offset)
+                    .cloned()
+                    .unwrap_or_default()
+            },
+            userinfo_table_schema: first_pass_output.userinfo_table_schema.clone(),
             is_debug_mode: debug,
             projectile_records: vec![],
             parse_all_packets: parse_all_packets,

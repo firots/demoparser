@@ -452,10 +452,14 @@ impl<'a> SecondPassParser<'a> {
                     }
                 }
                 if item.table_name == Some("userinfo".to_string()) {
-                    for i in &item.items {
-                        if let Ok(player) = parse_userinfo(&i.data()) {
-                            if player.steamid != 0 {
-                                self.stringtable_players.insert(player.userid, player);
+                    self.stringtable_players.clear();
+                    for (pos, i) in item.items.iter().enumerate() {
+                        let slot_idx = i.str().parse::<i32>().unwrap_or(pos as i32);
+                        if !i.data().is_empty() {
+                            if let Ok(player) = parse_userinfo(&i.data()) {
+                                if player.steamid != 0 {
+                                    self.stringtable_players.insert(slot_idx, player);
+                                }
                             }
                         }
                     }
@@ -465,6 +469,8 @@ impl<'a> SecondPassParser<'a> {
     }
     fn clear_stringtables(&mut self) -> Result<(), DemoParserError> {
         self.string_tables = vec![];
+        self.userinfo_table_schema = None;
+        self.stringtable_players.clear();
         Ok(())
     }
     pub fn parse_server_info(&mut self, bytes: &[u8]) -> Result<(), DemoParserError> {

@@ -250,6 +250,20 @@ impl<'a> SecondPassParser<'a> {
         return None;
     }
     pub fn entity_id_from_userid(&self, userid: i32) -> Option<i32> {
+        // Source 2 game events carry the 0-based player slot in the low byte of `userid`,
+        // matching `CCSPlayerController` entity index `slot + 1`. Resolving against the
+        // live entity table avoids GOTV-delayed `CDemoFullPacket` userinfo snapshots and
+        // controller-slot reuse collisions.
+        if userid >= 0 && userid != 0xFFFF {
+            let slot = userid & 0xFF;
+            if slot < 64 {
+                if let Some(player) = self.find_user_by_controller_id(slot + 1) {
+                    if let Some(entity_id) = player.player_entity_id {
+                        return Some(entity_id);
+                    }
+                }
+            }
+        }
         if let Some(userinfo) = self.find_user_by_userid(userid) {
             for player in self.players.values() {
                 if player.steamid == Some(userinfo.steamid) {
@@ -640,6 +654,7 @@ impl<'a> SecondPassParser<'a> {
                     },
                     _ => None,
                 };
+                self.evict_replaced_controller(*entity_id, steamid);
                 if let Some(e) = player_entid {
                     if e != PLAYER_ENTITY_HANDLE_MISSING && steamid != Some(0) && team_num != Some(SPECTATOR_TEAM_NUM) {
                         match self.should_remove(steamid) {
