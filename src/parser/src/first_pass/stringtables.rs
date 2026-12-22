@@ -294,6 +294,7 @@ pub fn apply_userinfo_entries_to_map(
         }
 
         if bitreader.read_boolean()? {
+            const MAX_USERINFO_ENTRY_BYTES: usize = 1024 * 1024;
             let mut is_compressed = false;
             let n_bytes: usize = if schema.user_data_fixed {
                 (schema.user_data_size as u32 / 8) as usize
@@ -307,6 +308,9 @@ pub fn apply_userinfo_entries_to_map(
                     bitreader.read_nbits(17)? as usize
                 }
             };
+            if n_bytes > bytes.len() || n_bytes > MAX_USERINFO_ENTRY_BYTES {
+                return Err(DemoParserError::MalformedMessage);
+            }
             let raw = bitreader.read_n_bytes(n_bytes)?;
             let value = if is_compressed {
                 Decoder::new()
@@ -680,5 +684,20 @@ mod tests {
         apply_userinfo_entries_to_map(&mut players, &w2.bytes, 1, &test_schema()).unwrap();
         assert_eq!(players[&0].steamid, 76561198000000001);
         assert!(!players.contains_key(&6));
+    }
+
+    #[test]
+    fn rejects_oversized_userinfo_entry_without_allocating() {
+        let mut players = BTreeMap::new();
+        let mut w = BitWriter::new();
+        w.write_bit(true); // idx = 0
+        w.write_bit(false); // has_key = false
+        w.write_bit(true); // has_val = true
+        // u_bit_var mode 3 (top 2 bits = 11): followed by 32-bit length = u32::MAX (~4 GB)
+        w.write_bits(0x30, 6);
+        w.write_bits(u32::MAX, 32);
+
+        let err = apply_userinfo_entries_to_map(&mut players, &w.bytes, 1, &test_schema());
+        assert!(matches!(err, Err(DemoParserError::MalformedMessage)));
     }
 }
