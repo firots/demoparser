@@ -295,19 +295,19 @@ pub fn apply_userinfo_entries_to_map(
 
         if bitreader.read_boolean()? {
             let mut is_compressed = false;
-            let bits: u32 = if schema.user_data_fixed {
-                schema.user_data_size as u32
+            let n_bytes: usize = if schema.user_data_fixed {
+                (schema.user_data_size as u32 / 8) as usize
             } else {
                 if (schema.flags & 0x1) != 0 {
                     is_compressed = bitreader.read_boolean()?;
                 }
                 if schema.var_bit_counts {
-                    bitreader.read_u_bit_var()? * 8
+                    bitreader.read_u_bit_var()? as usize
                 } else {
-                    bitreader.read_nbits(17)? * 8
+                    bitreader.read_nbits(17)? as usize
                 }
             };
-            let raw = bitreader.read_n_bytes((bits.checked_div(8).unwrap_or(0)) as usize)?;
+            let raw = bitreader.read_n_bytes(n_bytes)?;
             let value = if is_compressed {
                 Decoder::new()
                     .decompress_vec(&raw)

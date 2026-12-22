@@ -257,7 +257,11 @@ impl<'a> SecondPassParser<'a> {
             parse_entities: first_pass_output.settings.parse_ents,
             projectiles: BTreeSet::default(),
             baselines: first_pass_output.baselines.clone(),
-            string_tables: first_pass_output.string_tables.clone(),
+            string_tables: if offset == HEADER_ENDS_AT_BYTE {
+                vec![]
+            } else {
+                first_pass_output.string_tables.clone()
+            },
             teams: Teams::new(),
             game_events_counter: AHashSet::default(),
             parse_projectiles: first_pass_output.settings.parse_projectiles,
